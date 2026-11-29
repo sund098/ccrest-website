@@ -706,15 +706,7 @@
     hideLessonModal();
     renderCurriculum();
 
-    // Check if all lessons are completed
-    const completedCount = currentCourse.lessonsList.filter(l => l.completed).length;
-    const totalLessons = currentCourse.lessonsList.length;
-
-    if (totalLessons > 0 && completedCount === totalLessons) {
-        setTimeout(() => {
-            
-        }, 800);
-    }
+   
 }
         
         function updateProgressUI() {

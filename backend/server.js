@@ -72,10 +72,15 @@ app.get('/api/courses', async (req, res) => {
     }
 });
 
-
 // GET a single course by ID
 app.get('/api/courses/:id', async (req, res) => {
     try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(400).json({
+                message: 'Invalid course ID'
+            });
+        }
+
         const course = await Course.findById(req.params.id);
 
         if (!course) {
@@ -92,8 +97,6 @@ app.get('/api/courses/:id', async (req, res) => {
         });
     }
 });
-
-
 // POST create course
 app.post('/api/courses', async (req, res) => {
     try {

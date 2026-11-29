@@ -133,10 +133,7 @@
                                 <div class="font-bold text-xs">Quizzes</div>
                                 <div class="font-extrabold text-2xl text-[#0F2744]">4</div>
                             </div>
-                            <div>
-                                <div class="font-bold text-xs">Certificate</div>
-                                <div class="font-extrabold text-2xl text-[#0F2744]">Yes</div>
-                            </div>
+                           
                         </div>
                     </div>
                     
@@ -313,7 +310,9 @@
         
         function renderEnrolCard() {
             const container = document.getElementById('enrol-card');
-            const isEnrolled = enrolledCourses.includes(currentCourse.id);
+            const isEnrolled = enrolledCourses.some(
+    id => String(id) === String(currentCourse.id)
+);
             const isLearner = currentUser && currentUser.role === 'learner';
             
             let html = '';
@@ -481,58 +480,75 @@
         }
         
         function renderCurriculum() {
-            const container = document.getElementById('curriculum-container');
-            const isEnrolled = enrolledCourses.includes(currentCourse.id) || (currentUser && (currentUser.role === 'teacher' || currentUser.role === 'admin'));
-            
-            let html = `<div class="divide-y">`;
-            
-            currentCourse.lessonsList.forEach((lesson, index) => {
-                const completed = lesson.completed;
-                const locked = !isEnrolled && !lesson.preview;
-                
-                let icon = '';
-                if (lesson.type === 'video') icon = `<i class="fas fa-play text-emerald-500 w-4"></i>`;
-                else if (lesson.type === 'quiz') icon = `<i class="fas fa-question-circle text-amber-500 w-4"></i>`;
-                else icon = `<i class="fas fa-file-pdf text-slate-500 w-4"></i>`;
-                
-                html += `
-                    <div onclick="${locked ? '' : `openLesson(${index})`}" class="lesson-item px-4 py-[10px] flex items-center justify-between cursor-pointer rounded-2xl ${locked ? 'curriculum-locked' : ''}">
-                        <div class="flex items-center gap-x-3">
-                            <div class="flex items-center justify-center w-5">${icon}</div>
-                            
-                            <div>
-                                <div class="font-semibold text-sm">${lesson.title}</div>
-                                <div class="flex items-center text-xs text-slate-400">
-                                    <span>${lesson.duration}</span>
-                                    ${lesson.preview ? `<span class="ml-2 px-1.5 rounded text-[10px] py-px bg-emerald-100 text-emerald-700">Preview</span>` : ''}
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <div class="flex items-center">
-                            ${completed ? `<i class="fas fa-check-circle text-emerald-600 mr-1"></i>` : ''}
-                            ${locked ? `<i class="fas fa-lock text-slate-300 mr-1"></i>` : ''}
-                            
-                            ${isEnrolled ? `
-                                <div class="px-2 py-px text-xs font-bold text-emerald-700">${lesson.completed ? 'Done' : ''}</div>
-                            ` : ''}
+    const container = document.getElementById('curriculum-container');
+    const isEnrolled = enrolledCourses.includes(currentCourse.id) ||
+        (currentUser && (currentUser.role === 'teacher' || currentUser.role === 'admin'));
+
+    // Restore saved progress
+    let progress = JSON.parse(localStorage.getItem('ccrest_course_progress') || '{}');
+    let savedIndexes = progress[currentCourse.id] || [];
+
+    currentCourse.lessonsList.forEach((lesson, index) => {
+        lesson.completed = savedIndexes.includes(index);
+    });
+
+    let html = `<div class="divide-y">`;
+
+    currentCourse.lessonsList.forEach((lesson, index) => {
+        const completed = lesson.completed;
+        const locked = !isEnrolled && !lesson.preview;
+
+        let icon = '';
+        if (completed) icon = `<i class="fas fa-check-circle text-emerald-600 w-4"></i>`;
+        else if (lesson.type === 'video') icon = `<i class="fas fa-play text-emerald-500 w-4"></i>`;
+
+        else icon = `<i class="fas fa-file-pdf text-slate-500 w-4"></i>`;
+
+        html += `
+            <div onclick="${locked ? '' : `openLesson(${index})`}"
+                 class="lesson-item px-4 py-[10px] flex items-center justify-between cursor-pointer rounded-2xl ${locked ? 'curriculum-locked' : ''}">
+                <div class="flex items-center gap-x-3">
+                    <div class="flex items-center justify-center w-5">${icon}</div>
+                    <div>
+                        <div class="font-semibold text-sm">${lesson.title}</div>
+                        <div class="flex items-center text-xs text-slate-400">
+                            <span>${lesson.duration}</span>
+                            ${lesson.preview ? `<span class="ml-2 px-1.5 rounded text-[10px] py-px bg-emerald-100 text-emerald-700">Preview</span>` : ''}
                         </div>
                     </div>
-                `;
-            });
-            
-            html += `</div>`;
-            container.innerHTML = html;
-            
-            // Update progress text if enrolled
-            const progressText = document.getElementById('progress-text');
-            if (isEnrolled) {
-                const completedLessons = currentCourse.lessonsList.filter(l => l.completed).length;
-                progressText.innerHTML = `${completedLessons}/${currentCourse.lessonsList.length} lessons complete`;
-            } else {
-                progressText.innerHTML = `Enrol to unlock full curriculum`;
-            }
-        }
+                </div>
+
+                <div class="flex items-center">
+                    ${locked ? `<i class="fas fa-lock text-slate-300 mr-1"></i>` : ''}
+                    ${completed ? `<div class="px-2 py-px text-xs font-bold text-emerald-700">Done</div>` : ''}
+                </div>
+            </div>
+        `;
+    });
+
+    html += `</div>`;
+    container.innerHTML = html;
+
+    const completedLessons = currentCourse.lessonsList.filter(l => l.completed).length;
+    const total = currentCourse.lessonsList.length;
+
+    document.getElementById('progress-text').innerHTML = isEnrolled
+        ? `${completedLessons}/${total} lessons complete`
+        : `Enrol to unlock full curriculum`;
+
+    if (isEnrolled) {
+        const percentage = total ? Math.round((completedLessons / total) * 100) : 0;
+
+        container.insertAdjacentHTML('beforeend', `
+            <div id="progress-bar-wrapper" class="mt-2 px-4">
+                <div class="text-xs mb-1 font-semibold">${percentage}% completed</div>
+                <div class="h-[5px] bg-slate-200 rounded">
+                    <div class="h-[5px] bg-emerald-600 rounded" style="width:${percentage}%"></div>
+                </div>
+            </div>
+        `);
+    }
+}
         
         function renderDescription() {
             document.getElementById('course-description').innerHTML = currentCourse.description;
@@ -624,37 +640,13 @@
         <div class="mt-3 px-1 flex items-center justify-between text-xs">
             <div class="text-emerald-700 font-medium flex items-center">
                 <i class="fas fa-check mr-1"></i>
-                <span>Lesson progress: 100%</span>
+                <span>Lesson progress: ${lesson.completed ? '100%' : '0%'}</span>
             </div>
             <div class="font-medium text-xs">Duration: ${lesson.duration}</div>
         </div>
     `;
 }
-            
-           else if (lesson.type === 'quiz') {
-                contentHTML = `
-                    <div class="px-1">
-                        <div class="font-extrabold">Quiz: ${lesson.title}</div>
-                        <div class="text-xs text-slate-500 mt-1">10 questions • 20 minutes</div>
-                        
-                        <div class="mt-4 border rounded-2xl p-3">
-                            <div class="px-1">
-                                <div class="text-xs font-bold mb-3">Sample Question 1:</div>
-                                <div class="text-sm">What is the primary purpose of GCP?</div>
-                                
-                                <div class="mt-3 space-y-1.5">
-                                    <div class="px-3 py-2 border rounded-2xl text-xs flex items-center"><input type="radio" class="mr-2"> To protect patient safety and data integrity</div>
-                                    <div class="px-3 py-2 border rounded-2xl text-xs flex items-center"><input type="radio" class="mr-2"> To speed up clinical trials</div>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <div class="mt-4 flex">
-                            <button onclick="submitQuizDemo()" class="px-6 py-2 text-xs font-extrabold bg-[#0F2744] text-white rounded-2xl">Submit Quiz</button>
-                        </div>
-                    </div>
-                `;
-            } else {
+    else {
                 // Document
                 contentHTML = `
                     <div>
@@ -694,29 +686,39 @@
             modal.classList.add('hidden');
         }
         
-        function markLessonComplete() {
-            const lesson = currentCourse.lessonsList[currentLessonIndex];
-            lesson.completed = true;
+       function markLessonComplete() {
+    const lesson = currentCourse.lessonsList[currentLessonIndex];
+    if (!lesson) return;
+
+    lesson.completed = true;
+
+    // Save completed lesson indexes
+    let progress = JSON.parse(localStorage.getItem('ccrest_course_progress') || '{}');
+
+    if (!progress[currentCourse.id]) {
+        progress[currentCourse.id] = [];
+    }
+
+    if (!progress[currentCourse.id].includes(currentLessonIndex)) {
+        progress[currentCourse.id].push(currentLessonIndex);
+    }
+
+    localStorage.setItem('ccrest_course_progress', JSON.stringify(progress));
+
+    // Refresh curriculum and progress
+    hideLessonModal();
+    renderCurriculum();
+
+    // Check if all lessons are completed
+    const completedCount = currentCourse.lessonsList.filter(l => l.completed).length;
+    const totalLessons = currentCourse.lessonsList.length;
+
+    if (totalLessons > 0 && completedCount === totalLessons) {
+        setTimeout(() => {
             
-            // Save to localStorage
-            let progress = JSON.parse(localStorage.getItem('ccrest_course_progress') || '{}');
-            if (!progress[currentCourse.id]) progress[currentCourse.id] = [];
-            if (!progress[currentCourse.id].includes(lesson.id)) progress[currentCourse.id].push(lesson.id);
-            localStorage.setItem('ccrest_course_progress', JSON.stringify(progress));
-            
-            // Refresh
-            hideLessonModal();
-            renderCurriculum();
-            updateProgressUI();
-            
-            // Award certificate if complete
-            const completedCount = currentCourse.lessonsList.filter(l => l.completed).length;
-            if (completedCount === currentCourse.lessonsList.length) {
-                setTimeout(() => {
-                    showCertificateModal();
-                }, 800);
-            }
-        }
+        }, 800);
+    }
+}
         
         function updateProgressUI() {
             const progressText = document.getElementById('progress-text');
@@ -738,18 +740,7 @@
             }
         }
         
-        function submitQuizDemo() {
-            const modalContent = document.getElementById('lesson-content');
-            modalContent.innerHTML = `
-                <div class="px-1">
-                    <div class="font-extrabold">Quiz Submitted</div>
-                    <div class="mt-3 text-sm">Score: 90%</div>
-                    <div class="mt-1 text-xs">You passed! Certificate will be issued once all lessons are completed.</div>
-                    
-                    <button onclick="markLessonComplete(); hideLessonModal()" class="mt-4 px-5 text-xs py-2 font-extrabold bg-emerald-600 text-white rounded-2xl">Mark complete</button>
-                </div>
-            `;
-        }
+      
         
         function viewPDFDemo() {
             const modalContent = document.getElementById('lesson-content');
@@ -782,63 +773,8 @@
             `;
         }
         
-        function showCertificateModal() {
-            const modal = document.createElement('div');
-            modal.className = `fixed inset-0 bg-black/70 flex items-center justify-center z-[310]`;
-            modal.innerHTML = `
-                <div class="max-w-[460px] w-full mx-4 bg-white rounded-3xl overflow-hidden shadow-2xl">
-                    <div class="px-5 py-4 bg-gradient-to-r from-[#0F2744] to-[#1a3859] text-white flex justify-between items-center">
-                        <div>
-                            <div class="font-bold">Certificate Issued</div>
-                            <div class="text-xs opacity-75">CCREST • Official</div>
-                        </div>
-                        <div onclick="this.closest('.fixed').remove()" class="cursor-pointer text-xl px-2 leading-none">&times;</div>
-                    </div>
-                    
-                    <div class="p-5 bg-white">
-                        <div class="border-2 border-emerald-200 rounded-2xl overflow-hidden">
-                            <img src="assets/images/certificate-sample.jpg" class="w-full" alt="CCREST Certificate">
-                            
-                            <div class="px-4 py-3 bg-white text-center border-t">
-                                <div class="text-xs font-bold text-emerald-700">This certificate has been issued to</div>
-                                <div class="font-extrabold text-xl mt-1">${currentUser ? currentUser.name : 'Aarav Mehta'}</div>
-                                <div class="text-sm mt-0.5">${currentCourse.title}</div>
-                                <div class="text-xs text-slate-500 mt-1">Issued: ${new Date().toLocaleDateString('en-IN')}</div>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <div class="px-5 pb-5 pt-2 flex gap-x-2 bg-white">
-                        <button onclick="downloadCertificate(); this.closest('.fixed').remove()" 
-                                class="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold py-[9px] rounded-2xl">
-                            Download PDF Certificate
-                        </button>
-                        <button onclick="this.closest('.fixed').remove()" 
-                                class="flex-1 text-xs font-bold py-[9px] border rounded-2xl">
-                            Close
-                        </button>
-                    </div>
-                </div>
-            `;
-            document.body.appendChild(modal);
-        }
         
-        function downloadCertificate() {
-            // Simulate PDF download
-            const link = document.createElement('a');
-            link.href = '#';
-            link.download = `${currentCourse.title.replace(/\s+/g, '-')}-certificate.pdf`;
-            
-            const toast = document.createElement('div');
-            toast.style.cssText = `position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#166534;color:white;padding:7px 16px;border-radius:9999px;font-size:0.75rem`;
-            toast.innerHTML = `Certificate downloaded (simulated).`;
-            document.body.appendChild(toast);
-            
-            setTimeout(() => {
-                toast.remove();
-            }, 2500);
-        }
-        
+      
         function startLearning() {
             const firstIncomplete = currentCourse.lessonsList.findIndex(l => !l.completed);
             if (firstIncomplete !== -1) {

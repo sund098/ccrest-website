@@ -140,10 +140,15 @@ app.delete('/api/courses/:id', async (req, res) => {
 
 app.put("/api/courses/:id", async (req, res) => {
     try {
+        const { id } = req.params;
+
+        console.log("Received Course ID:", id);
+        console.log("Received update data:", req.body);
+
         const updatedCourse = await Course.findByIdAndUpdate(
-            req.params.id,
-            req.body,
-            { returnDocument: 'after' }
+            id,
+            { $set: req.body },
+            { new: true, runValidators: true }
         );
 
         if (!updatedCourse) {
@@ -154,11 +159,15 @@ app.put("/api/courses/:id", async (req, res) => {
             message: "Course updated successfully",
             course: updatedCourse
         });
+
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        console.error("Update course error:", error);
+
+        res.status(500).json({
+            message: error.message
+        });
     }
 });
-
 
     // GET all enrollments (Admin)
 app.get('/api/enrollments', async (req, res) => {

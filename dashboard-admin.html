@@ -266,11 +266,17 @@ const filteredCourses = courses.filter(course =>
 
     <p>${escapeHTML(course.description || "No description available")}</p>
 
-    <div style="margin-top:15px; display:flex; gap:10px;">
-        <button onclick="editCourse('${course._id}')">Edit</button>
-        <button onclick="deleteCourse('${course._id}')"
-                style="background:#dc3545;">Delete</button>
-    </div>
+   <div style="margin-top:15px; display:flex; gap:10px; flex-wrap:wrap;">
+    <button onclick="editCourse('${course._id}')">Edit</button>
+
+    <button onclick="toggleFeatured('${course._id}', ${course.featured === true})"
+            style="background:${course.featured ? '#0b8564' : '#6c757d'};">
+        ${course.featured ? '★ Featured' : '☆ Make Featured'}
+    </button>
+
+    <button onclick="deleteCourse('${course._id}')"
+            style="background:#dc3545;">Delete</button>
+</div>
 `;
 
                 courseList.appendChild(courseCard);
@@ -448,6 +454,35 @@ async function editCourse(id) {
 
     }
 }
+
+// Toggle Featured status
+async function toggleFeatured(id, currentStatus) {
+    try {
+        const response = await fetch(`${API_URL}/${id}`, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                featured: !currentStatus
+            })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.message || "Failed to update Featured status");
+        }
+
+        loadCourses();
+
+    } catch (error) {
+        console.error(error);
+        alert("Error updating Featured status: " + error.message);
+    }
+}
+
+
 
     // Delete course
 async function deleteCourse(id) {

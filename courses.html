@@ -161,8 +161,12 @@
             <div class="mt-4 md:mt-0">
                 <div class="flex items-center gap-x-2 bg-white border rounded-3xl px-1 py-1 shadow-sm w-fit">
                     <div class="px-3 flex items-center">
-                        <input id="search-input" type="text" placeholder="Search courses..."
-                            class="text-sm px-1 py-1 focus:outline-none w-52 bg-transparent" onkeyup="filterCourses()">
+                        <input id="search-input" type="search" placeholder="Search courses..."
+    autocomplete="off" autocorrect="off" spellcheck="false"
+    class="text-sm px-1 py-1 focus:outline-none w-52 bg-transparent"
+    oninput="filterCourses()">
+                   
+                            
                         <i class="fas fa-search text-slate-400"></i>
                     </div>
                 </div>
@@ -242,13 +246,13 @@
                 <div class="space-y-4">
                     <div>
                         <label class="block text-xs font-bold mb-1 text-slate-600">Email Address</label>
-                        <input type="email" id="login-email" value="learner@demo.ccrest.in"
-                            class="w-full px-4 py-[9px] border rounded-2xl text-sm focus:outline-none focus:border-[#C9A34E]">
+                        <input type="email" id="login-email"
+    class="w-full px-4 py-[9px] border rounded-2xl text-sm focus:outline-none focus:border-[#C9A34E]">
                     </div>
                     <div>
                         <label class="block text-xs font-bold mb-1 text-slate-600">Password</label>
-                        <input type="password" id="login-password" value="demo123"
-                            class="w-full px-4 py-[9px] border rounded-2xl text-sm focus:outline-none focus:border-[#C9A34E]">
+                       <input type="password" id="login-password"
+    class="w-full px-4 py-[9px] border rounded-2xl text-sm focus:outline-none focus:border-[#C9A34E]">
                     </div>
 
                     <button onclick="performLogin()"
@@ -271,19 +275,16 @@
             <div id="register-form" class="px-6 pt-1 pb-6 hidden">
                 <div class="space-y-4">
                     <div class="grid grid-cols-2 gap-4">
-                        <div><label class="block text-xs font-bold mb-1 text-slate-600">First Name</label><input
-                                type="text" value="Aarav" class="w-full px-4 py-[9px] border rounded-2xl text-sm"></div>
-                        <div><label class="block text-xs font-bold mb-1 text-slate-600">Last Name</label><input
-                                type="text" value="Mehta" class="w-full px-4 py-[9px] border rounded-2xl text-sm"></div>
+                        <div><label class="block text-xs font-bold mb-1 text-slate-600">First Name</label><input type="text" class="w-full px-4 py-[9px] border rounded-2xl text-sm"></div>
+                        <div><label class="block text-xs font-bold mb-1 text-slate-600">Last Name</label><input type="text" class="w-full px-4 py-[9px] border rounded-2xl text-sm"></div>
                     </div>
                     <div>
                         <label class="block text-xs font-bold mb-1 text-slate-600">Email Address</label>
-                        <input type="email" value="newlearner@demo.ccrest.in"
-                            class="w-full px-4 py-[9px] border rounded-2xl text-sm">
+                        <input type="email" class="w-full px-4 py-[9px] border rounded-2xl text-sm">
                     </div>
                     <div>
                         <label class="block text-xs font-bold mb-1 text-slate-600">Create Password</label>
-                        <input type="password" value="demo123" class="w-full px-4 py-[9px] border rounded-2xl text-sm">
+                        <input type="password" class="w-full px-4 py-[9px] border rounded-2xl text-sm">
                     </div>
                     <button onclick="performRegister()"
                         class="w-full py-[12px] bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold rounded-2xl text-sm">Create
@@ -363,7 +364,7 @@
 
             if (currentUser && topUser && headerBtn) {
                 topUser.innerHTML = currentUser.name.split(' ')[0];
-                headerBtn.innerHTML = `<div class="flex items-center gap-x-1.5"><img src="https://i.pravatar.cc/22?img=${currentUser.role === 'teacher' ? '40' : '28'}" class="w-5 h-5 rounded-full"><span class="font-medium text-xs">${currentUser.name.split(' ')[0]}</span></div>`;
+                headerBtn.innerHTML = `<div class="flex items-center gap-x-1.5"><i class="fas fa-user-circle text-lg"></i><span class="font-medium text-xs">${currentUser.name.split(' ')[0]}</span></div>`;
                 headerBtn.onclick = () => {
                     const menu = document.createElement('div');
                     menu.className = `absolute right-6 top-[68px] bg-white shadow-xl border w-52 rounded-2xl py-1 z-[220]`;
@@ -1000,26 +1001,40 @@ function showCheckoutModal(course, btnElement) {
             }, 500);
         }
 
-        function performRegister() {
-            const email = document.getElementById('register-form').querySelector('input[type="email"]').value || 'newlearner@demo.ccrest.in';
+    function performRegister() {
+    const registerForm = document.getElementById('register-form');
 
-            currentUser = {
-                id: Date.now(),
-                name: 'Aarav Mehta',
-                email: email,
-                role: 'learner',
-                joined: new Date().toISOString().split('T')[0]
-            };
+    const firstName = registerForm.querySelector('input').value.trim();
+    const inputs = registerForm.querySelectorAll('input');
+    const lastName = inputs[1].value.trim();
+    const email = registerForm.querySelector('input[type="email"]').value.trim();
+    const password = inputs[3].value;
 
-            localStorage.setItem('ccrest_user', JSON.stringify(currentUser));
-            hideLoginModal();
+    if (!firstName || !lastName || !email || !password) {
+        showToast('Please fill in all required fields.');
+        return;
+    }
 
-            updateHeaderUser();
+    currentUser = {
+        id: Date.now(),
+        name: `${firstName} ${lastName}`,
+        email: email,
+        role: 'learner',
+        joined: new Date().toISOString().split('T')[0]
+    };
 
-            setTimeout(() => {
-                window.location.href = 'courses.html';
-            }, 700);
-        }
+    localStorage.setItem('ccrest_user', JSON.stringify(currentUser));
+
+    hideLoginModal();
+    updateHeaderUser();
+
+    showToast(`Welcome to CCREST, ${firstName}!`);
+
+    setTimeout(() => {
+        window.location.href = 'courses.html';
+    }, 700);
+}
+
 
         function quickLogin(type) {
             let userData;
@@ -1072,8 +1087,21 @@ function showCheckoutModal(course, btnElement) {
         }
 
         function initializeCourses() {
-            initializeTailwind();
-            checkLoginStatus();
+    initializeTailwind();
+
+    // Clear any browser-restored search text
+    const searchInput = document.getElementById('search-input');
+
+if (searchInput) {
+    searchInput.value = '';
+
+    setTimeout(() => {
+        searchInput.value = '';
+        filterCourses();
+    }, 300);
+}
+
+    checkLoginStatus();
 
             // Render initial courses
             loadCoursesFromAPI();

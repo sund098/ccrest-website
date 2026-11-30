@@ -45,7 +45,11 @@ const courseSchema = new mongoose.Schema({
         type: String,
         default: 'No description available'
     },
-    lessonsList: [lessonSchema]
+    lessonsList: [lessonSchema],
+    featured: {
+    type: Boolean,
+    default: false
+}
 });
 
 module.exports = mongoose.model('Course', courseSchema);

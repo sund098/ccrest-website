@@ -152,6 +152,7 @@ function renderBooks(books) {
 
     grid.innerHTML = books.map(book => {
         const isReleased = book.status === 'released';
+        const isAdmin = currentUser && currentUser.role === 'admin';
         const pricing = getDisplayPricing(book.originalPrice);
 
         const priceHTML = pricing.hasDiscount
@@ -173,13 +174,14 @@ function renderBooks(books) {
                 <div class="book-body">
                     <div class="book-title">${escapeHTML(book.title)}</div>
                     <div class="book-price-box">${priceHTML}</div>
-                    <div class="book-actions">
-                        <button class="btn btn-outline" onclick="openBookDetails('${book._id}')">View Details</button>
-                        ${isReleased
-                            ? `<button class="btn btn-primary" onclick="startPurchase('${book._id}')">Buy Now</button>`
-                            : `<button class="btn btn-disabled" disabled>Coming Soon</button>`
-                        }
-                    </div>
+                    ${!isReleased
+                 ? `<button class="btn btn-disabled full-width" disabled>Coming Soon</button>`
+                 : isAdmin
+                     ? `<button class="btn btn-disabled full-width" disabled>Logged in as Owner (Purchasing Disabled)</button>`
+                     : `<button class="btn btn-gold full-width" onclick="closeModal('book-modal'); startPurchase('${book._id}')">
+                            ${currentUser ? `Buy Online Now (₹${pricing.finalPrice})` : 'Login / Register to Buy Online'}
+                        </button>`
+             }
                 </div>
             </div>
         `;
@@ -192,6 +194,7 @@ function openBookDetails(bookId) {
     if (!book) return;
 
     const isReleased = book.status === 'released';
+    const isAdmin = currentUser && currentUser.role === 'admin';
     const pricing = getDisplayPricing(book.originalPrice);
 
     const priceSummary = pricing.hasDiscount
@@ -224,12 +227,14 @@ function openBookDetails(bookId) {
                     </a>
                 </div>
 
-                ${isReleased
-                    ? `<button class="btn btn-gold full-width" onclick="closeModal('book-modal'); startPurchase('${book._id}')">
-                           ${currentUser ? `Buy Online Now (₹${pricing.finalPrice})` : 'Login / Register to Buy Online'}
-                       </button>`
-                    : `<button class="btn btn-disabled full-width" disabled>Coming Soon</button>`
-                }
+               ${!isReleased
+                 ? `<button class="btn btn-disabled full-width" disabled>Coming Soon</button>`
+                 : isAdmin
+                     ? `<button class="btn btn-disabled full-width" disabled>Logged in as Owner (Purchasing Disabled)</button>`
+                     : `<button class="btn btn-gold full-width" onclick="closeModal('book-modal'); startPurchase('${book._id}')">
+                            ${currentUser ? `Buy Online Now (₹${pricing.finalPrice})` : 'Login / Register to Buy Online'}
+                        </button>`
+             }
             </div>
         </div>
     `;
@@ -244,6 +249,11 @@ async function startPurchase(bookId) {
         openAuthModal('login');
         return;
     }
+
+    if (currentUser && currentUser.role === 'admin') {
+     showToast('Owner/Admin accounts cannot purchase books.');
+     return;
+ }
 
     try {
         showToast('Preparing secure checkout...');

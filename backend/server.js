@@ -1,445 +1,491 @@
-
 require('dotenv').config();
 
 const express = require('express');
 const cors = require('cors');
 const mongoose = require('mongoose');
-const Course = require('./Course');
-
-const Enrollment = require('./Enrollment');
-const Progress = require('./Progress');
-
-
+const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const Razorpay = require('razorpay');
+
+const User = require('./User');
+const Book = require('./Book');
+const Order = require('./Order');
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+const MONGO_URI = process.env.MONGO_URI;
+const AUTH_SECRET = process.env.AUTH_SECRET || process.env.RAZORPAY_KEY_SECRET || 'change_this_secret_in_env';
 
 const razorpay = new Razorpay({
     key_id: process.env.RAZORPAY_KEY_ID,
     key_secret: process.env.RAZORPAY_KEY_SECRET
 });
 
-const app = express();
-const PORT = process.env.PORT || 5000;
-const MONGO_URI = process.env.MONGO_URI;
-
-// Middleware
 // Middleware
 app.use(cors({
-    origin: [
-        'https://ccrest-website.netlify.app',
-        'http://localhost:5500',
-        'http://127.0.0.1:5500'
-    ],
+    origin: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization']
 }));
-
 app.use(express.json());
 
+// --- Token Helpers (Built-in Node crypto, zero extra packages) ---
+function createToken(user) {
+    const payload = Buffer.from(JSON.stringify({
+        id: user._id.toString(),
+        email: user.email,
+        role: user.role,
+        exp: Date.now() + 7 * 24 * 60 * 60 * 1000 // 7 days
+    })).toString('base64url');
 
+    const signature = crypto
+        .createHmac('sha256', AUTH_SECRET)
+        .update(payload)
+        .digest('base64url');
+
+    return `${payload}.${signature}`;
+}
+
+function verifyToken(token) {
+    if (!token || !token.includes('.')) return null;
+    const [payload, signature] = token.split('.');
+    const expected = crypto
+        .createHmac('sha256', AUTH_SECRET)
+        .update(payload)
+        .digest('base64url');
+
+    if (signature !== expected) return null;
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (data.exp < Date.now()) return null;
+    return data;
+}
+
+function requireAuth(req, res, next) {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+    const decoded = verifyToken(token);
+    if (!decoded) {
+        return res.status(401).json({ message: 'Please log in to continue.' });
+    }
+    req.user = decoded;
+    next();
+}
+
+function requireAdmin(req, res, next) {
+    requireAuth(req, res, () => {
+        if (req.user.role !== 'admin') {
+            return res.status(403).json({ message: 'Admin access required.' });
+        }
+        next();
+    });
+}
+
+// --- Server-Side Discount Calculator ---
+function calculatePricing(originalPrice, country) {
+    const isIndia = String(country || '').trim().toLowerCase() === 'india';
+    const discountPercent = isIndia ? 90 : 25;
+    const finalPrice = Math.max(1, Math.round(originalPrice * (1 - discountPercent / 100)));
+    return {
+        originalPrice,
+        discountPercent,
+        finalPrice,
+        regionLabel: isIndia ? 'Indian User (90% OFF)' : 'International User (25% OFF)'
+    };
+}
+
+// --- Seed Owner/Admin Account from ENV on Startup ---
+async function ensureOwnerAdmin() {
+    const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const adminPassword = process.env.ADMIN_PASSWORD || '';
+    if (!adminEmail || !adminPassword) return;
+
+    const existing = await User.findOne({ email: adminEmail });
+    if (!existing) {
+        const hashedPassword = await bcrypt.hash(adminPassword, 10);
+        await User.create({
+            firstName: 'CCREST',
+            lastName: 'Owner',
+            email: adminEmail,
+            phone: '0000000000',
+            password: hashedPassword,
+            country: 'India',
+            role: 'admin'
+        });
+        console.log('Owner admin account initialized from environment variables.');
+    } else if (existing.role !== 'admin') {
+        existing.role = 'admin';
+        await existing.save();
+    }
+}
 
 // Connect to MongoDB
 mongoose.connect(MONGO_URI)
-    .then(() => {
+    .then(async () => {
         console.log('MongoDB connected successfully!');
+        await ensureOwnerAdmin();
     })
     .catch((error) => {
         console.error('MongoDB connection error:', error);
     });
 
-// Test API
+// Health check
 app.get('/', (req, res) => {
-    res.send('CCREST Backend Server is running!');
+    res.send('CCREST Bookstore & Training API is running!');
 });
 
-// Health API
 app.get('/api/health', (req, res) => {
-    res.json({
-        status: 'success',
-        message: 'CCREST API is working!'
-    });
+    res.json({ status: 'success', message: 'CCREST API is healthy' });
 });
 
-// GET all courses
-app.get('/api/courses', async (req, res) => {
-    try {
-        const courses = await Course.find().sort({ createdAt: -1 });
-        res.json(courses);
-    } catch (error) {
-        res.status(500).json({
-            message: 'Failed to fetch courses',
-            error: error.message
-        });
-    }
-});
+// ================= AUTH ROUTES =================
 
-// GET a single course by ID
-app.get('/api/courses/:id', async (req, res) => {
+// Register (Always creates role: 'user')
+app.post('/api/register', async (req, res) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-            return res.status(400).json({
-                message: 'Invalid course ID'
-            });
+        const { firstName, lastName, email, phone, password, country } = req.body;
+
+        if (!firstName || !lastName || !email || !phone || !password || !country) {
+            return res.status(400).json({ message: 'Please fill in all required fields.' });
         }
 
-        const course = await Course.findById(req.params.id);
-
-        if (!course) {
-            return res.status(404).json({
-                message: 'Course not found'
-            });
+        if (password.length < 6) {
+            return res.status(400).json({ message: 'Password must be at least 6 characters.' });
         }
 
-        res.json(course);
-    } catch (error) {
-        res.status(500).json({
-            message: 'Failed to fetch course',
-            error: error.message
-        });
-    }
-});
-// POST create course
-app.post('/api/courses', async (req, res) => {
-    try {
-        const { title, name, price, level, description, instructor } = req.body;
+        const normalizedEmail = email.trim().toLowerCase();
+        const existingUser = await User.findOne({ email: normalizedEmail });
+        if (existingUser) {
+            return res.status(409).json({ message: 'An account with this email already exists.' });
+        }
 
-        const course = new Course({
-            title: title || name,
-            price: Number(price) || 0,
-            level: level || 'Beginner',
-            description: description || '',
-            instructor: instructor || ''
+        const hashedPassword = await bcrypt.hash(password, 10);
+        const user = await User.create({
+            firstName: firstName.trim(),
+            lastName: lastName.trim(),
+            email: normalizedEmail,
+            phone: phone.trim(),
+            password: hashedPassword,
+            country: country.trim(),
+            role: 'user'
         });
 
-        const savedCourse = await course.save();
+        const token = createToken(user);
 
         res.status(201).json({
-            message: 'Course created successfully',
-            course: savedCourse
+            message: 'Registration successful!',
+            token,
+            user: {
+                id: user._id,
+                firstName: user.firstName,
+                lastName: user.lastName,
+                name: `${user.firstName} ${user.lastName}`,
+                email: user.email,
+                phone: user.phone,
+                country: user.country,
+                role: user.role
+            }
         });
     } catch (error) {
-        res.status(500).json({
-            message: 'Failed to create course',
-            error: error.message
-        });
+        console.error('Registration error:', error);
+        res.status(500).json({ message: 'Registration failed. Please try again.' });
     }
 });
 
-app.delete('/api/courses/:id', async (req, res) => {
+// Login
+app.post('/api/login', async (req, res) => {
     try {
-        const deletedCourse = await Course.findByIdAndDelete(req.params.id);
-
-        if (!deletedCourse) {
-            return res.status(404).json({ message: 'Course not found' });
+        const { email, password } = req.body;
+        if (!email || !password) {
+            return res.status(400).json({ message: 'Email and password are required.' });
         }
 
-        res.json({ message: 'Course deleted successfully' });
-    } catch (error) {
-        res.status(500).json({ message: 'Error deleting course', error: error.message });
-    }
-});
-
-app.put("/api/courses/:id", async (req, res) => {
-    try {
-        const { id } = req.params;
-
-        console.log("Received Course ID:", id);
-        console.log("Received update data:", req.body);
-
-        const updatedCourse = await Course.findByIdAndUpdate(
-            id,
-            { $set: req.body },
-            { new: true, runValidators: true }
-        );
-
-        if (!updatedCourse) {
-            return res.status(404).json({ message: "Course not found" });
+        const user = await User.findOne({ email: email.trim().toLowerCase() });
+        if (!user) {
+            return res.status(401).json({ message: 'Invalid email or password.' });
         }
+
+        const isMatch = await bcrypt.compare(password, user.password);
+        if (!isMatch) {
+            return res.status(401).json({ message: 'Invalid email or password.' });
+        }
+
+        const token = createToken(user);
 
         res.json({
-            message: "Course updated successfully",
-            course: updatedCourse
+            message: 'Login successful!',
+            token,
+            user: {
+                id: user._id,
+                firstName: user.firstName,
+                lastName: user.lastName,
+                name: `${user.firstName} ${user.lastName}`,
+                email: user.email,
+                phone: user.phone,
+                country: user.country,
+                role: user.role
+            }
         });
-
     } catch (error) {
-        console.error("Update course error:", error);
-
-        res.status(500).json({
-            message: error.message
-        });
+        console.error('Login error:', error);
+        res.status(500).json({ message: 'Login failed. Please try again.' });
     }
 });
 
-    // GET all enrollments (Admin)
-app.get('/api/enrollments', async (req, res) => {
+// ================= BOOK ROUTES =================
+
+// Public: Get all books (hides bookFileUrl until purchased)
+app.get('/api/books', async (req, res) => {
     try {
-        const enrollments = await Enrollment.find().sort({ createdAt: -1 });
-
-        res.json(enrollments);
+        const books = await Book.find()
+            .select('-bookFileUrl')
+            .sort({ displayOrder: 1, createdAt: 1 });
+        res.json(books);
     } catch (error) {
-        console.error('Fetch enrollments error:', error);
-
-        res.status(500).json({
-            message: 'Failed to fetch enrollments'
-        });
+        res.status(500).json({ message: 'Failed to fetch books' });
     }
 });
 
-
-// Student Enrollment API
-app.post('/api/enrollments', async (req, res) => {
+// Admin: Get all books including file URLs
+app.get('/api/admin/books', requireAdmin, async (req, res) => {
     try {
-        const {
-            studentName,
-            studentEmail,
-            studentPhone,
-            courseId
-        } = req.body;
+        const books = await Book.find().sort({ displayOrder: 1, createdAt: 1 });
+        res.json(books);
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to fetch books' });
+    }
+});
 
-        const course = await Course.findById(courseId);
-
-        if (!course) {
-            return res.status(404).json({
-                message: 'Course not found'
-            });
+// Admin: Create book
+app.post('/api/books', requireAdmin, async (req, res) => {
+    try {
+        const { title, description, coverImage, originalPrice, category, status, featured, bookFileUrl, displayOrder } = req.body;
+        if (!title || originalPrice === undefined) {
+            return res.status(400).json({ message: 'Title and original price are required.' });
         }
 
-        const enrollment = new Enrollment({
-            studentName,
-            studentEmail,
-            studentPhone,
-            courseId: course._id,
-            courseName: course.title,
-            amount: course.price,
+        const book = await Book.create({
+            title: title.trim(),
+            description: description || '',
+            coverImage: coverImage || 'assets/images/BOOK COVERS CCREST/Slide1.JPG',
+            originalPrice: Number(originalPrice),
+            category: category || 'Clinical Research',
+            status: status || 'released',
+            featured: Boolean(featured),
+            bookFileUrl: bookFileUrl || '',
+            displayOrder: Number(displayOrder) || 0
+        });
+
+        res.status(201).json({ message: 'Book added successfully', book });
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to create book', error: error.message });
+    }
+});
+
+// Admin: Update book
+app.put('/api/books/:id', requireAdmin, async (req, res) => {
+    try {
+        const allowedFields = ['title', 'description', 'coverImage', 'originalPrice', 'category', 'status', 'featured', 'bookFileUrl', 'displayOrder'];
+        const updates = {};
+        for (const key of allowedFields) {
+            if (req.body[key] !== undefined) updates[key] = req.body[key];
+        }
+
+        const updated = await Book.findByIdAndUpdate(req.params.id, { $set: updates }, { new: true, runValidators: true });
+        if (!updated) return res.status(404).json({ message: 'Book not found' });
+
+        res.json({ message: 'Book updated successfully', book: updated });
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to update book', error: error.message });
+    }
+});
+
+// Admin: Delete book
+app.delete('/api/books/:id', requireAdmin, async (req, res) => {
+    try {
+        const deleted = await Book.findByIdAndDelete(req.params.id);
+        if (!deleted) return res.status(404).json({ message: 'Book not found' });
+        res.json({ message: 'Book deleted successfully' });
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to delete book' });
+    }
+});
+
+// Admin: Seed initial 14 CCREST books
+app.post('/api/admin/seed-books', requireAdmin, async (req, res) => {
+    try {
+        const existingCount = await Book.countDocuments();
+        if (existingCount > 0) {
+            return res.status(400).json({ message: 'Books already exist in the database.' });
+        }
+
+        const initialBooks = [
+            { title: 'CRA Complete Guide', status: 'released', originalPrice: 1000, coverImage: 'assets/images/BOOK COVERS CCREST/Slide1.JPG', displayOrder: 1, featured: true, description: 'Comprehensive industry manual for Clinical Research Associates covering site monitoring, SDV, protocol compliance, and regulatory documentation.' },
+            { title: 'Medical Science Liaison (MSL) Complete Guide', status: 'released', originalPrice: 1000, coverImage: 'assets/images/BOOK COVERS CCREST/Slide2.JPG', displayOrder: 2, featured: true, description: 'Practical guide to KOL engagement, scientific exchange, medical affairs strategy, and field medical excellence.' },
+            { title: 'Regulatory Affairs Complete Guide', status: 'released', originalPrice: 1000, coverImage: 'assets/images/BOOK COVERS CCREST/Slide3.JPG', displayOrder: 3, featured: true, description: 'End-to-end regulatory submission workflows for CDSCO, USFDA, EMA, CTD dossiers, and clinical trial approvals.' },
+            { title: 'Clinical Data Management Complete Guide', status: 'coming_soon', originalPrice: 1000, coverImage: 'assets/images/BOOK COVERS CCREST/Slide4.JPG', displayOrder: 4, description: 'CRF design, EDC systems, database lock, edit checks, and CDISC standards.' },
+            { title: 'Pharmacovigilance Complete Guide', status: 'coming_soon', originalPrice: 1000, coverImage: 'assets/images/BOOK COVERS CCREST/Slide5.JPG', displayOrder: 5, description: 'ICSR case processing, MedDRA coding, aggregate safety reports (PSUR/PBRER), and signal detection.' },
+            { title: 'Clinical Trial Manager Complete Guide', status: 'coming_soon', originalPrice: 1000, coverImage: 'assets/images/BOOK COVERS CCREST/Slide6.JPG', displayOrder: 6, description: 'Study startup, vendor oversight, budget management, risk-based monitoring, and global trial leadership.' },
+            { title: 'Medical and Scientific Writing Complete Guide', status: 'coming_soon', originalPrice: 1000, coverImage: 'assets/images/BOOK COVERS CCREST/Slide7.JPG', displayOrder: 7, description: 'Clinical study reports (CSR), protocols, investigator brochures, manuscripts, and regulatory writing.' },
+            { title: 'Medical Affairs Complete Guide', status: 'coming_soon', originalPrice: 1000, coverImage: 'assets/images/BOOK COVERS CCREST/Slide8.JPG', displayOrder: 8, description: 'Evidence generation, publication planning, advisory boards, and medical strategy.' },
+            { title: 'HealthTech and Clinical AI Complete Guide', status: 'coming_soon', originalPrice: 1000, coverImage: 'assets/images/BOOK COVERS CCREST/Slide9.JPG', displayOrder: 9, description: 'AI applications in patient recruitment, decentralized trials, digital biomarkers, and clinical analytics.' },
+            { title: 'Clinical Research Business Development and Strategy Complete Guide', status: 'coming_soon', originalPrice: 1000, coverImage: 'assets/images/BOOK COVERS CCREST/Slide10.JPG', displayOrder: 10, description: 'CRO proposals, RFP responses, client acquisition, and strategic partnerships in clinical research.' },
+            { title: 'Quality Assurance and Auditing Complete Guide', status: 'coming_soon', originalPrice: 1000, coverImage: 'assets/images/BOOK COVERS CCREST/Slide11.JPG', displayOrder: 11, description: 'GCP audits, CAPA management, inspection readiness, and SOP compliance.' },
+            { title: 'Medical Device and Diagnostics Specialist Complete Guide', status: 'coming_soon', originalPrice: 1000, coverImage: 'assets/images/BOOK COVERS CCREST/Slide12.JPG', displayOrder: 12, description: 'ISO 14155, materiovigilance, MDR compliance, and clinical investigations for medical devices.' },
+            { title: 'RRB Complete Guide', status: 'coming_soon', originalPrice: 1000, coverImage: 'assets/images/BOOK COVERS CCREST/Slide13.JPG', displayOrder: 13, description: 'Focused preparation manual for Railway Recruitment Board healthcare and pharmacy examinations.' },
+            { title: 'Drug Inspector UPSC and State Complete Guide', status: 'coming_soon', originalPrice: 1000, coverImage: 'assets/images/BOOK COVERS CCREST/Slide14.JPG', displayOrder: 14, description: 'Complete syllabus coverage, pharmaceutical jurisprudence, and exam strategy for UPSC and State Drug Inspector exams.' }
+        ];
+
+        await Book.insertMany(initialBooks);
+        res.status(201).json({ message: '14 CCREST books seeded successfully!' });
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to seed books', error: error.message });
+    }
+});
+
+// ================= PURCHASE & PAYMENT ROUTES =================
+
+// Step 1: Create Order & Razorpay Order (Logged-in users only, server calculates discount)
+app.post('/api/orders/create', requireAuth, async (req, res) => {
+    try {
+        const { bookId } = req.body;
+        const user = await User.findById(req.user.id);
+        if (!user) return res.status(404).json({ message: 'User account not found.' });
+
+        const book = await Book.findById(bookId);
+        if (!book) return res.status(404).json({ message: 'Book not found.' });
+        if (book.status !== 'released') {
+            return res.status(400).json({ message: 'This book is coming soon and not available for purchase yet.' });
+        }
+
+        // Prevent duplicate purchase
+        const alreadyPurchased = await Order.findOne({
+            userId: user._id,
+            bookId: book._id,
+            paymentStatus: 'Paid'
+        });
+        if (alreadyPurchased) {
+            return res.status(400).json({ message: 'You have already purchased this book. Check My Books.' });
+        }
+
+        const pricing = calculatePricing(book.originalPrice, user.country);
+
+        const order = await Order.create({
+            userId: user._id,
+            buyerName: `${user.firstName} ${user.lastName}`,
+            buyerEmail: user.email,
+            buyerPhone: user.phone,
+            buyerCountry: user.country,
+            bookId: book._id,
+            bookTitle: book.title,
+            originalPrice: pricing.originalPrice,
+            discountPercent: pricing.discountPercent,
+            finalPrice: pricing.finalPrice,
+            paymentMethod: 'Razorpay',
             paymentStatus: 'Pending'
         });
 
-        await enrollment.save();
+        const rzpOrder = await razorpay.orders.create({
+            amount: pricing.finalPrice * 100, // paise
+            currency: 'INR',
+            receipt: `order_${order._id}`
+        });
+
+        order.razorpayOrderId = rzpOrder.id;
+        await order.save();
 
         res.status(201).json({
-            message: 'Enrollment saved successfully',
-            enrollment
-        });
-
-    } catch (error) {
-        console.error('Enrollment error:', error);
-
-        res.status(500).json({
-            message: 'Failed to save enrollment'
-        });
-    }
-});
-
-// Create Razorpay Order API
-app.post('/api/payment/create-order', async (req, res) => {
-    try {
-        const { enrollmentId } = req.body;
-
-        const enrollment = await Enrollment.findById(enrollmentId);
-
-        if (!enrollment) {
-            return res.status(404).json({
-                message: 'Enrollment not found'
-            });
-        }
-
-        const options = {
-            amount: enrollment.amount * 100, // Convert rupees to paise
-            currency: 'INR',
-            receipt: 'receipt_' + enrollment._id
-        };
-
-        const order = await razorpay.orders.create(options);
-
-        res.json({
-            message: 'Payment order created successfully',
-            orderId: order.id,
-            amount: order.amount,
-            currency: order.currency,
+            orderId: rzpOrder.id,
+            amount: rzpOrder.amount,
+            currency: rzpOrder.currency,
             keyId: process.env.RAZORPAY_KEY_ID,
-            enrollmentId: enrollment._id
+            dbOrderId: order._id,
+            pricing,
+            buyer: {
+                name: order.buyerName,
+                email: order.buyerEmail,
+                phone: order.buyerPhone,
+                country: order.buyerCountry
+            }
         });
-
     } catch (error) {
-        console.error('Payment order error:', error);
-
-        res.status(500).json({
-            message: 'Failed to create payment order'
-        });
+        console.error('Create order error:', error);
+        res.status(500).json({ message: 'Unable to initiate checkout. Please try again.' });
     }
 });
 
-
-// Verify Razorpay Payment API
-app.post('/api/payment/verify', async (req, res) => {
+// Step 2: Verify Razorpay Payment
+app.post('/api/orders/verify', requireAuth, async (req, res) => {
     try {
-        const {
-            razorpay_order_id,
-            razorpay_payment_id,
-            razorpay_signature,
-            enrollmentId
-        } = req.body;
+        const { razorpay_order_id, razorpay_payment_id, razorpay_signature, dbOrderId } = req.body;
 
-        const crypto = require('crypto');
-
-        // Generate signature on the server
         const generatedSignature = crypto
             .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
-            .update(razorpay_order_id + '|' + razorpay_payment_id)
+            .update(`${razorpay_order_id}|${razorpay_payment_id}`)
             .digest('hex');
 
-        // Verify signature
         if (generatedSignature !== razorpay_signature) {
-            return res.status(400).json({
-                message: 'Payment verification failed'
-            });
+            return res.status(400).json({ message: 'Payment signature verification failed.' });
         }
 
-        // Find enrollment
-        const enrollment = await Enrollment.findById(enrollmentId);
+        const order = await Order.findById(dbOrderId);
+        if (!order) return res.status(404).json({ message: 'Order record not found.' });
 
-        if (!enrollment) {
-            return res.status(404).json({
-                message: 'Enrollment not found'
-            });
+        if (order.paymentStatus === 'Paid') {
+            return res.json({ message: 'Payment already verified.', order });
         }
 
-        // Fetch order from Razorpay
-        const order = await razorpay.orders.fetch(razorpay_order_id);
+        order.paymentStatus = 'Paid';
+        order.razorpayPaymentId = razorpay_payment_id;
+        order.razorpayOrderId = razorpay_order_id;
+        await order.save();
 
-        // Validate order details
-        if (
-            order.receipt !== 'receipt_' + enrollment._id ||
-            order.amount !== enrollment.amount * 100 ||
-            order.currency !== 'INR'
-        ) {
-            return res.status(400).json({
-                message: 'Order details do not match enrollment'
-            });
-        }
-
-        // Prevent duplicate payment verification
-        if (enrollment.paymentStatus === 'Paid') {
-            return res.json({
-                message: 'Payment already verified',
-                enrollment
-            });
-        }
-
-        // Update enrollment
-        enrollment.paymentStatus = 'Paid';
-        enrollment.razorpayPaymentId = razorpay_payment_id;
-        enrollment.razorpayOrderId = razorpay_order_id;
-
-        await enrollment.save();
-
-        res.json({
-            message: 'Payment verified successfully',
-            enrollment
-        });
-
+        res.json({ message: 'Payment verified! Book unlocked in My Books.', order });
     } catch (error) {
-        console.error('Payment verification error:', error);
-
-        res.status(500).json({
-            message: 'Payment verification failed'
-        });
+        console.error('Verify payment error:', error);
+        res.status(500).json({ message: 'Payment verification failed.' });
     }
 });
 
-
-
-    // Get paid courses for a student by email
-app.get('/api/my-courses/:email', async (req, res) => {
+// Logged-in User: Get My Purchased Books
+app.get('/api/my-books', requireAuth, async (req, res) => {
     try {
-        const email = req.params.email;
-
-        const enrollments = await Enrollment.find({
-            studentEmail: email,
+        const orders = await Order.find({
+            userId: req.user.id,
             paymentStatus: 'Paid'
-        }).sort({ createdAt: -1 });
+        })
+            .populate('bookId', 'title description coverImage bookFileUrl category')
+            .sort({ createdAt: -1 });
 
-        res.json(enrollments);
-
+        res.json(orders);
     } catch (error) {
-        console.error('Error fetching student courses:', error);
-
-        res.status(500).json({
-            message: 'Failed to fetch student courses'
-        });
+        res.status(500).json({ message: 'Failed to load your books.' });
     }
 });
 
+// ================= OWNER / ADMIN REPORTING ROUTES =================
 
-// Get student course progress
-app.get('/api/progress', async (req, res) => {
+// Admin: View all registered buyers/users
+app.get('/api/admin/users', requireAdmin, async (req, res) => {
     try {
-        const { studentEmail, courseName } = req.query;
-
-        const progress = await Progress.findOne({
-            studentEmail,
-            courseName
-        });
-
-        res.json({
-            completedModules: progress ? progress.completedModules : []
-        });
-
+        const users = await User.find()
+            .select('-password')
+            .sort({ createdAt: -1 });
+        res.json(users);
     } catch (error) {
-        console.error('Progress fetch error:', error);
-
-        res.status(500).json({
-            message: 'Failed to fetch progress'
-        });
+        res.status(500).json({ message: 'Failed to fetch users.' });
     }
 });
 
-// Save student course progress
-app.post('/api/progress', async (req, res) => {
+// Admin: View all orders & payment records
+app.get('/api/admin/orders', requireAdmin, async (req, res) => {
     try {
-        const { studentEmail, courseName, moduleNumber } = req.body;
-
-        if (!studentEmail || !courseName || !moduleNumber) {
-            return res.status(400).json({
-                message: 'Student email, course name and module number are required'
-            });
-        }
-
-        let progress = await Progress.findOne({
-            studentEmail,
-            courseName
-        });
-
-        if (!progress) {
-            progress = new Progress({
-                studentEmail,
-                courseName,
-                completedModules: []
-            });
-        }
-
-        if (!progress.completedModules.includes(Number(moduleNumber))) {
-            progress.completedModules.push(Number(moduleNumber));
-        }
-
-        await progress.save();
-
-        res.json({
-            message: 'Progress saved successfully',
-            completedModules: progress.completedModules
-        });
-
+        const orders = await Order.find().sort({ createdAt: -1 });
+        res.json(orders);
     } catch (error) {
-        console.error('Progress save error:', error);
-
-        res.status(500).json({
-            message: 'Failed to save progress'
-        });
+        res.status(500).json({ message: 'Failed to fetch orders.' });
     }
 });
 
-// Start server
-// Start server
 app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on port ${PORT}`);
 });
-

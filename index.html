@@ -35,6 +35,7 @@
                 <a href="#discounts">Discounts</a>
                 <a href="#books">Books</a>
                 <a href="#" id="nav-my-books" class="hidden" onclick="openMyBooksModal(event)">My Books</a>
+                <a href="#" id="nav-my-profile" class="hidden" onclick="openProfileModal(event)">My Profile</a>
                 <a href="admin.html" id="nav-admin" class="hidden admin-pill">Admin Panel</a>
             </nav>
 
@@ -290,6 +291,23 @@
             <p class="form-hint">Books you have purchased appear here with their payment receipts.</p>
             <div id="my-books-list" class="my-books-list">
                 <p>Loading your books...</p>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- MY PROFILE MODAL -->
+    <div id="profile-modal" class="modal hidden" onclick="closeModalOnBackdrop(event, 'profile-modal')">
+        <div class="modal-box">
+            <button class="modal-close" onclick="closeModal('profile-modal')">&times;</button>
+            <h3>My Profile</h3>
+            <p class="form-hint">Your registered account details and active country discount.</p>
+            <div id="profile-details-content" style="margin-top:16px; display:grid; gap:10px;">
+                <!-- Populated by script.js -->
+            </div>
+            <div style="margin-top:20px; display:flex; gap:10px;">
+                <button class="btn btn-outline full-width" onclick="closeModal('profile-modal'); openMyBooksModal()">View My Books</button>
+                <button class="btn btn-primary full-width" onclick="closeModal('profile-modal'); logoutUser()">Logout</button>
             </div>
         </div>
     </div>

@@ -45,6 +45,7 @@ function restoreSession() {
 function updateAuthUI() {
     const navAuthArea = document.getElementById('nav-auth-area');
     const navMyBooks = document.getElementById('nav-my-books');
+    const navMyProfile = document.getElementById('nav-my-profile');
     const navAdmin = document.getElementById('nav-admin');
     const banner = document.getElementById('pricing-status-banner');
 
@@ -53,13 +54,15 @@ function updateAuthUI() {
         const discountText = isIndia ? '90% Indian User Discount Active' : '25% International User Discount Active';
 
         navAuthArea.innerHTML = `
-            <span style="font-size:13px; font-weight:700; color:#0F2744;">
-                Hi, ${escapeHTML(currentUser.firstName || currentUser.name)} (${escapeHTML(currentUser.country)})
-            </span>
+            <button type="button" onclick="openProfileModal()" title="View My Profile"
+                style="background:#f1f5f9; border:1px solid #cbd5e1; border-radius:999px; padding:6px 14px; font-size:13px; font-weight:700; color:#0F2744; cursor:pointer;">
+                <i class="fa-solid fa-user" style="margin-right:6px; color:#b45309;"></i>Hi, ${escapeHTML(currentUser.firstName || currentUser.name)} (${escapeHTML(currentUser.country)})
+            </button>
             <button class="btn btn-outline" onclick="logoutUser()">Logout</button>
         `;
 
         navMyBooks.classList.remove('hidden');
+        if (navMyProfile) navMyProfile.classList.remove('hidden');
         if (currentUser.role === 'admin') {
             navAdmin.classList.remove('hidden');
         } else {
@@ -69,12 +72,14 @@ function updateAuthUI() {
         if (banner) {
             banner.textContent = `Logged in as ${currentUser.name} (${currentUser.country}) — ${discountText}!`;
         }
-    } else {
+    } 
+    else {
         navAuthArea.innerHTML = `
             <button class="btn btn-outline" onclick="openAuthModal('login')">Login</button>
             <button class="btn btn-primary" onclick="openAuthModal('register')">Register</button>
         `;
         navMyBooks.classList.add('hidden');
+        if (navMyProfile) navMyProfile.classList.add('hidden');
         navAdmin.classList.add('hidden');
 
         if (banner) {
@@ -368,6 +373,71 @@ async function openMyBooksModal(event) {
         listEl.innerHTML = `<p style="color:#dc2626;">${escapeHTML(err.message)}</p>`;
     }
 }
+
+
+// --- My Profile Modal ---
+async function openProfileModal(event) {
+    if (event) event.preventDefault();
+    if (!currentUser || !authToken) {
+        openAuthModal('login');
+        return;
+    }
+
+    const modal = document.getElementById('profile-modal');
+    const container = document.getElementById('profile-details-content');
+    modal.classList.remove('hidden');
+
+    const renderProfile = (user) => {
+        const fullName = user.name || `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'User';
+        const isIndia = String(user.country || '').trim().toLowerCase() === 'india';
+        const discountLabel = isIndia ? '90% OFF (Indian User)' : '25% OFF (International User)';
+
+        container.innerHTML = `
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px;">
+                <div style="font-size:11.5px; text-transform:uppercase; color:#64748b; font-weight:700;">Full Name</div>
+                <div style="font-size:15px; font-weight:700; color:#0F2744; margin-top:2px;">${escapeHTML(fullName)}</div>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px;">
+                <div style="font-size:11.5px; text-transform:uppercase; color:#64748b; font-weight:700;">Registered Email</div>
+                <div style="font-size:15px; font-weight:600; color:#0F2744; margin-top:2px;">${escapeHTML(user.email || 'Not available')}</div>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px;">
+                <div style="font-size:11.5px; text-transform:uppercase; color:#64748b; font-weight:700;">Registered Phone Number</div>
+                <div style="font-size:15px; font-weight:600; color:#0F2744; margin-top:2px;">${escapeHTML(user.phone || 'Not provided')}</div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px;">
+                    <div style="font-size:11.5px; text-transform:uppercase; color:#64748b; font-weight:700;">Country</div>
+                    <div style="font-size:14.5px; font-weight:700; color:#0F2744; margin-top:2px;">${escapeHTML(user.country || 'Not set')}</div>
+                </div>
+                <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:10px; padding:12px 14px;">
+                    <div style="font-size:11.5px; text-transform:uppercase; color:#047857; font-weight:700;">Active Discount</div>
+                    <div style="font-size:14.5px; font-weight:700; color:#047857; margin-top:2px;">${discountLabel}</div>
+                </div>
+            </div>
+        `;
+    };
+
+    // Show cached user immediately, then refresh from backend if /me exists
+    renderProfile(currentUser);
+
+    try {
+        const res = await fetch(`${API_BASE}/me`, {
+            headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        if (res.ok) {
+            const freshUser = await res.json();
+            if (freshUser && freshUser.email) {
+                currentUser = { ...currentUser, ...freshUser };
+                localStorage.setItem('ccrest_user', JSON.stringify(currentUser));
+                renderProfile(currentUser);
+            }
+        }
+    } catch (_) {
+        // Keep cached user details if offline
+    }
+}
+
 
 // --- Auth Modal & API Calls ---
 function openAuthModal(tab = 'login') {

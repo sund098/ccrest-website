@@ -361,11 +361,11 @@ async function openMyBooksModal(event) {
                         </div>
                     </div>
                     <div>
-                        ${fileUrl
-                            ? `<a href="${escapeHTML(fileUrl)}" target="_blank" rel="noopener" class="btn btn-gold">Read / Download</a>`
-                            : `<span style="font-size:12px; color:#047857; font-weight:700;">Access Sent to Email</span>`
-                        }
-                    </div>
+                     ${fileUrl
+                         ? `<a href="${escapeHTML(fileUrl)}" target="_blank" rel="noopener" class="btn btn-gold">Read / Download</a>`
+                         : `<a href="mailto:support@ccrest.in?subject=Book%20Access:%20${encodeURIComponent(order.bookTitle)}" class="btn btn-outline" style="font-size:12px;">Request PDF Link</a>`
+                     }
+                 </div>
                 </div>
             `;
         }).join('');

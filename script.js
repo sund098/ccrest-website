@@ -136,6 +136,35 @@ function getDisplayPricing(originalPriceInr) {
     };
 }
 
+// --- Load & Render Books ---
+async function loadBooks() {
+    // 1. Render fallback books immediately so visitors never wait
+    if (!allBooks.length) {
+        allBooks = FALLBACK_BOOKS;
+        filterBooks();
+    }
+
+    // 2. Sync live books from MongoDB in the background
+    try {
+        const res = await fetch(`${API_BASE}/books`);
+        if (!res.ok) throw new Error('Failed to load books');
+        const data = await res.json();
+        if (data.length > 0) {
+            allBooks = data;
+            filterBooks();
+        }
+    } catch (err) {
+        console.warn('Using fallback book list:', err.message);
+    }
+}
+
+function setBookFilter(filter, btn) {
+    activeFilter = filter;
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    filterBooks();
+}
+
 
 function filterBooks() {
     const search = (document.getElementById('book-search').value || '').trim().toLowerCase();

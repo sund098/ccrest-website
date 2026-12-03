@@ -614,11 +614,15 @@ if (pwdError) {
     btn.textContent = 'Creating account...';
 
     try {
+       const rawPhone = document.getElementById('reg-phone').value.trim();
+        const phoneCode = document.getElementById('reg-phone-code')?.value || '';
+        const fullPhone = rawPhone.startsWith('+') ? rawPhone : `${phoneCode} ${rawPhone}`.trim();
+
         const payload = {
             firstName: document.getElementById('reg-first-name').value.trim(),
             lastName: document.getElementById('reg-last-name').value.trim(),
             email: document.getElementById('reg-email').value.trim(),
-            phone: document.getElementById('reg-phone').value.trim(),
+            phone: fullPhone,
             country: document.getElementById('reg-country').value,
             password: document.getElementById('reg-password').value
         };
@@ -669,9 +673,13 @@ if (pwdError) {
     btn.textContent = 'Resetting...';
 
     try {
+        const rawForgotPhone = document.getElementById('forgot-phone').value.trim();
+        const forgotCode = document.getElementById('forgot-phone-code')?.value || '';
+        const fullForgotPhone = rawForgotPhone.startsWith('+') ? rawForgotPhone : `${forgotCode} ${rawForgotPhone}`.trim();
+
         const payload = {
             email: document.getElementById('forgot-email').value.trim(),
-            phone: document.getElementById('forgot-phone').value.trim(),
+            phone: fullForgotPhone,
             newPassword: document.getElementById('forgot-new-password').value
         };
 

@@ -251,7 +251,27 @@
              <input type="email" id="forgot-email" placeholder="Enter your registered email" required>
 
              <label>Registered Phone Number</label>
-             <input type="tel" id="forgot-phone" placeholder="e.g., +91 9876543210" required>
+             <div style="display:flex; gap:8px; margin-bottom:12px;">
+                 <select id="forgot-phone-code" aria-label="Country Code" required
+                     style="width:135px; flex-shrink:0; padding:10px 8px; border:1px solid #cbd5e1; border-radius:8px; font-size:13.5px; background:#fff;">
+                     <option value="+91">🇮🇳 +91 (IN)</option>
+                     <option value="+1">🇺🇸 +1 (US/CA)</option>
+                     <option value="+44">🇬🇧 +44 (UK)</option>
+                     <option value="+61">🇦🇺 +61 (AU)</option>
+                     <option value="+971">🇦🇪 +971 (UAE)</option>
+                     <option value="+65">🇸🇬 +65 (SG)</option>
+                     <option value="+49">🇩🇪 +49 (DE)</option>
+                     <option value="+33">🇫🇷 +33 (FR)</option>
+                     <option value="+81">🇯🇵 +81 (JP)</option>
+                     <option value="+966">🇸🇦 +966 (SA)</option>
+                     <option value="+974">🇶🇦 +974 (QA)</option>
+                     <option value="+60">🇲🇾 +60 (MY)</option>
+                     <option value="+27">🇿🇦 +27 (ZA)</option>
+                     <option value="+234">🇳🇬 +234 (NG)</option>
+                     <option value="+">Other (+)</option>
+                 </select>
+                 <input type="tel" id="forgot-phone" placeholder="Enter registered number" required style="flex:1; margin-bottom:0;">
+             </div>
 
              <label>New Password</label>
              <input type="password" id="forgot-new-password" placeholder="Min 8 chars: 1 Capital, 1 Number, 1 Symbol (@#$)" minlength="8" required>
@@ -286,8 +306,28 @@
                 <label>Email Address</label>
                 <input type="email" id="reg-email" placeholder="Enter your email" required>
 
-                <label for="reg-phone">Phone Number (with country code)</label>
-<input type="tel" id="reg-phone" placeholder="e.g., +91 9876543210 or +1 4155550199" required>
+                <label for="reg-phone">Phone Number</label>
+                <div style="display:flex; gap:8px; margin-bottom:12px;">
+                    <select id="reg-phone-code" aria-label="Country Code" required
+                        style="width:135px; flex-shrink:0; padding:10px 8px; border:1px solid #cbd5e1; border-radius:8px; font-size:13.5px; background:#fff;">
+                        <option value="+91">🇮🇳 +91 (IN)</option>
+                        <option value="+1">🇺🇸 +1 (US/CA)</option>
+                        <option value="+44">🇬🇧 +44 (UK)</option>
+                        <option value="+61">🇦🇺 +61 (AU)</option>
+                        <option value="+971">🇦🇪 +971 (UAE)</option>
+                        <option value="+65">🇸🇬 +65 (SG)</option>
+                        <option value="+49">🇩🇪 +49 (DE)</option>
+                        <option value="+33">🇫🇷 +33 (FR)</option>
+                        <option value="+81">🇯🇵 +81 (JP)</option>
+                        <option value="+966">🇸🇦 +966 (SA)</option>
+                        <option value="+974">🇶🇦 +974 (QA)</option>
+                        <option value="+60">🇲🇾 +60 (MY)</option>
+                        <option value="+27">🇿🇦 +27 (ZA)</option>
+                        <option value="+234">🇳🇬 +234 (NG)</option>
+                        <option value="+">Other (+)</option>
+                    </select>
+                    <input type="tel" id="reg-phone" placeholder="Enter phone number (e.g., 9876543210)" required style="flex:1; margin-bottom:0;">
+                </div>
 
                 <label>Country</label>
                 <select id="reg-country" required>

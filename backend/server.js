@@ -137,6 +137,16 @@ app.get('/api/health', (req, res) => {
     res.json({ status: 'success', message: 'CCREST API is healthy' });
 });
 
+function isStrongPassword(password) {
+    return (
+        typeof password === 'string' &&
+        password.length >= 8 &&
+        /[A-Z]/.test(password) &&
+        /[0-9]/.test(password) &&
+        /[^A-Za-z0-9]/.test(password)
+    );
+}
+
 // ================= AUTH ROUTES =================
 
 // Register (Always creates role: 'user')
@@ -148,9 +158,11 @@ app.post('/api/register', async (req, res) => {
             return res.status(400).json({ message: 'Please fill in all required fields.' });
         }
 
-        if (password.length < 6) {
-            return res.status(400).json({ message: 'Password must be at least 6 characters.' });
-        }
+        if (!isStrongPassword(password)) {
+         return res.status(400).json({
+             message: 'Password must be at least 8 characters and include 1 uppercase letter, 1 number, and 1 symbol (e.g., @, #, $).'
+         });
+     }
 
         const normalizedEmail = email.trim().toLowerCase();
         const existingUser = await User.findOne({ email: normalizedEmail });
@@ -261,9 +273,11 @@ app.post('/api/forgot-password', async (req, res) => {
             return res.status(400).json({ message: 'Please enter your email, phone number, and new password.' });
         }
 
-        if (newPassword.length < 6) {
-            return res.status(400).json({ message: 'New password must be at least 6 characters.' });
-        }
+        if (!isStrongPassword(newPassword)) {
+         return res.status(400).json({
+             message: 'New password must be at least 8 characters and include 1 uppercase letter, 1 number, and 1 symbol (e.g., @, #, $).'
+         });
+     }
 
         const user = await User.findOne({ email: email.trim().toLowerCase() });
         if (!user) {

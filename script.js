@@ -61,13 +61,15 @@ function updateAuthUI() {
             <button class="btn btn-outline" onclick="logoutUser()">Logout</button>
         `;
 
-        navMyBooks.classList.remove('hidden');
-        if (navMyProfile) navMyProfile.classList.remove('hidden');
-        if (currentUser.role === 'admin') {
+       const isAdmin = currentUser.role === 'admin';
+        if (isAdmin) {
+            navMyBooks.classList.add('hidden');
             navAdmin.classList.remove('hidden');
         } else {
+            navMyBooks.classList.remove('hidden');
             navAdmin.classList.add('hidden');
         }
+        if (navMyProfile) navMyProfile.classList.remove('hidden');
 
         if (banner) {
             banner.textContent = `Logged in as ${currentUser.name} (${currentUser.country}) — ${discountText}!`;
@@ -88,48 +90,52 @@ function updateAuthUI() {
     }
 }
 
-// --- Pricing Helper (Preview only; backend enforces real price) ---
-function getDisplayPricing(originalPrice) {
-    if (!currentUser) {
+
+const INR_PER_USD = 83;
+
+// --- Pricing Helper (USD by default; INR only when Indian user logs in) ---
+function getDisplayPricing(originalPriceInr) {
+    const isLoggedIn = Boolean(currentUser);
+    const isIndia = isLoggedIn && String(currentUser.country || '').trim().toLowerCase() === 'india';
+
+    if (isIndia) {
+        const discountPercent = 90;
+        const finalPrice = Math.max(1, Math.round(originalPriceInr * 0.10));
         return {
-            hasDiscount: false,
-            originalPrice,
-            finalPrice: originalPrice,
-            discountPercent: 0
+            hasDiscount: true,
+            symbol: '₹',
+            originalPrice: originalPriceInr,
+            finalPrice,
+            discountPercent,
+            isIndia: true
         };
     }
-    const isIndia = String(currentUser.country || '').trim().toLowerCase() === 'india';
-    const discountPercent = isIndia ? 90 : 25;
-    const finalPrice = Math.max(1, Math.round(originalPrice * (1 - discountPercent / 100)));
+
+    // Default for guests & international users: USD ($)
+    const originalUsd = Math.max(1, Math.round(originalPriceInr / INR_PER_USD));
+    if (!isLoggedIn) {
+        return {
+            hasDiscount: false,
+            symbol: '$',
+            originalPrice: originalUsd,
+            finalPrice: originalUsd,
+            discountPercent: 0,
+            isIndia: false
+        };
+    }
+
+    const discountPercent = 25;
+    const finalUsd = Math.max(1, Math.round(originalUsd * 0.75));
     return {
         hasDiscount: true,
-        originalPrice,
-        finalPrice,
-        discountPercent
+        symbol: '$',
+        originalPrice: originalUsd,
+        finalPrice: finalUsd,
+        discountPercent,
+        isIndia: false
     };
 }
 
-// --- Load & Render Books ---
-async function loadBooks() {
-    const grid = document.getElementById('books-grid');
-    try {
-        const res = await fetch(`${API_BASE}/books`);
-        if (!res.ok) throw new Error('Failed to load books');
-        const data = await res.json();
-        allBooks = data.length > 0 ? data : FALLBACK_BOOKS;
-    } catch (err) {
-        console.warn('Using fallback book list:', err.message);
-        allBooks = FALLBACK_BOOKS;
-    }
-    filterBooks();
-}
-
-function setBookFilter(filter, btn) {
-    activeFilter = filter;
-    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-    if (btn) btn.classList.add('active');
-    filterBooks();
-}
 
 function filterBooks() {
     const search = (document.getElementById('book-search').value || '').trim().toLowerCase();
@@ -156,35 +162,41 @@ function renderBooks(books) {
         const pricing = getDisplayPricing(book.originalPrice);
 
         const priceHTML = pricing.hasDiscount
-            ? `<span class="price-strike">₹${pricing.originalPrice}</span>
-               <span class="price-discounted">₹${pricing.finalPrice}</span>
-               <span class="discount-tag">${pricing.discountPercent}% OFF</span>`
-            : `<span class="price-original">₹${pricing.originalPrice}</span>
-               <div style="font-size:12px; color:#64748b; margin-top:2px;">Login for 90% (India) or 25% (Intl) OFF</div>`;
+         ? `<span class="price-strike">${pricing.symbol}${pricing.originalPrice}</span>
+            <span class="price-discounted">${pricing.symbol}${pricing.finalPrice}</span>
+            <span class="discount-tag">${pricing.discountPercent}% OFF</span>`
+         : `<span class="price-original">${pricing.symbol}${pricing.originalPrice}</span>
+            <div style="font-size:12px; color:#64748b; margin-top:2px;">Login for 90% (India) or 25% (Intl) OFF</div>`;
 
-        return `
-            <div class="book-card hover-pop">
-                <div class="book-cover-wrap">
-                    <img src="${escapeHTML(book.coverImage)}" alt="${escapeHTML(book.title)}"
-                         onerror="this.onerror=null; this.src='assets/images/course-intro.jpg';">
-                    <span class="status-pill status-${book.status}">
-                        ${isReleased ? 'Successfully Released' : 'Coming Soon'}
-                    </span>
-                </div>
-                <div class="book-body">
-                    <div class="book-title">${escapeHTML(book.title)}</div>
-                    <div class="book-price-box">${priceHTML}</div>
-                    ${!isReleased
-                 ? `<button class="btn btn-disabled full-width" disabled>Coming Soon</button>`
-                 : isAdmin
-                     ? `<button class="btn btn-disabled full-width" disabled>Logged in as Owner (Purchasing Disabled)</button>`
-                     : `<button class="btn btn-gold full-width" onclick="closeModal('book-modal'); startPurchase('${book._id}')">
-                            ${currentUser ? `Buy Online Now (₹${pricing.finalPrice})` : 'Login / Register to Buy Online'}
-                        </button>`
-             }
-                </div>
-            </div>
-        `;
+     return `
+         <div class="book-card hover-pop">
+             <div class="book-cover-wrap">
+                 <img src="${escapeHTML(book.coverImage)}" alt="${escapeHTML(book.title)}"
+                      onerror="this.onerror=null; this.src='assets/images/course-intro.jpg';">
+                 <span class="status-pill status-${book.status}">
+                     ${isReleased ? 'Successfully Released' : 'Coming Soon'}
+                 </span>
+             </div>
+             <div class="book-body">
+                 <div class="book-title">${escapeHTML(book.title)}</div>
+                 <p style="font-size:13px; color:#475569; line-height:1.45; margin:6px 0 10px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;">
+                     ${escapeHTML(book.description || 'Comprehensive CCREST industry guide.')}
+                 </p>
+                 <div class="book-price-box">${priceHTML}</div>
+                 <div style="display:flex; gap:8px; margin-top:auto;">
+                     <button class="btn btn-outline" style="flex:1;" onclick="openBookDetails('${book._id}')">View Details</button>
+                     ${!isReleased
+                         ? `<button class="btn btn-disabled" style="flex:1;" disabled>Coming Soon</button>`
+                         : isAdmin
+                             ? `<button class="btn btn-disabled" style="flex:1;" disabled>Owner Preview</button>`
+                             : `<button class="btn btn-gold" style="flex:1;" onclick="startPurchase('${book._id}')">
+                                    ${currentUser ? `Buy (${pricing.symbol}${pricing.finalPrice})` : 'Buy Now'}
+                                </button>`
+                     }
+                 </div>
+             </div>
+         </div>
+     `;
     }).join('');
 }
 
@@ -198,10 +210,10 @@ function openBookDetails(bookId) {
     const pricing = getDisplayPricing(book.originalPrice);
 
     const priceSummary = pricing.hasDiscount
-        ? `<p><strong>Original Price:</strong> <span class="price-strike">₹${pricing.originalPrice}</span></p>
-           <p><strong>Your Discounted Price (${pricing.discountPercent}% OFF):</strong> <span class="price-discounted">₹${pricing.finalPrice}</span></p>`
-        : `<p><strong>Original Price:</strong> ₹${pricing.originalPrice}</p>
-           <p style="font-size:13px; color:#047857; font-weight:600;">Log in or register to unlock 90% OFF (India) or 25% OFF (International).</p>`;
+     ? `<p><strong>Original Price:</strong> <span class="price-strike">${pricing.symbol}${pricing.originalPrice}</span></p>
+        <p><strong>Your Discounted Price (${pricing.discountPercent}% OFF):</strong> <span class="price-discounted">${pricing.symbol}${pricing.finalPrice}</span></p>`
+     : `<p><strong>Original Price:</strong> ${pricing.symbol}${pricing.originalPrice}</p>
+        <p style="font-size:13px; color:#047857; font-weight:600;">Log in or register to unlock 90% OFF (India) or 25% OFF (International).</p>`;
 
     const modalContent = document.getElementById('book-modal-content');
     modalContent.innerHTML = `
@@ -227,14 +239,14 @@ function openBookDetails(bookId) {
                     </a>
                 </div>
 
-               ${!isReleased
-                 ? `<button class="btn btn-disabled full-width" disabled>Coming Soon</button>`
-                 : isAdmin
-                     ? `<button class="btn btn-disabled full-width" disabled>Logged in as Owner (Purchasing Disabled)</button>`
-                     : `<button class="btn btn-gold full-width" onclick="closeModal('book-modal'); startPurchase('${book._id}')">
-                            ${currentUser ? `Buy Online Now (₹${pricing.finalPrice})` : 'Login / Register to Buy Online'}
-                        </button>`
-             }
+              ${!isReleased
+              ? `<button class="btn btn-disabled full-width" disabled>Coming Soon</button>`
+              : isAdmin
+                  ? `<button class="btn btn-disabled full-width" disabled>Logged in as Owner (Purchasing Disabled)</button>`
+                  : `<button class="btn btn-gold full-width" onclick="closeModal('book-modal'); startPurchase('${book._id}')">
+                         ${currentUser ? `Buy Online Now (${pricing.symbol}${pricing.finalPrice})` : 'Login / Register to Buy Online'}
+                     </button>`
+            }
             </div>
         </div>
     `;
@@ -397,6 +409,11 @@ async function openProfileModal(event) {
     const container = document.getElementById('profile-details-content');
     modal.classList.remove('hidden');
 
+    const profileBooksBtn = document.getElementById('profile-my-books-btn');
+    if (profileBooksBtn) {
+        profileBooksBtn.classList.toggle('hidden', currentUser.role === 'admin');
+    }
+
     const renderProfile = (user) => {
         const fullName = user.name || `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'User';
         const isIndia = String(user.country || '').trim().toLowerCase() === 'india';
@@ -485,6 +502,22 @@ function switchAuthTab(tab) {
     }
 }
 
+function validateStrongPassword(password) {
+    if (!password || password.length < 8) {
+        return 'Password must be at least 8 characters long.';
+    }
+    if (!/[A-Z]/.test(password)) {
+        return 'Password must include at least one uppercase letter (A-Z).';
+    }
+    if (!/[0-9]/.test(password)) {
+        return 'Password must include at least one number (0-9).';
+    }
+    if (!/[^A-Za-z0-9]/.test(password)) {
+        return 'Password must include at least one special symbol (e.g., @, #, $, !).';
+    }
+    return null;
+}
+
 async function handleLogin(event) {
     event.preventDefault();
     const errorEl = document.getElementById('login-error');
@@ -496,6 +529,13 @@ async function handleLogin(event) {
     try {
         const email = document.getElementById('login-email').value.trim();
         const password = document.getElementById('login-password').value;
+        if (email.toLowerCase() !== 'owner@ccrest.in') {
+    const pwdError = validateStrongPassword(password);
+    if (pwdError) {
+        errorEl.textContent = 'Invalid password format. Passwords require 8+ chars, 1 capital letter, 1 number & 1 symbol.';
+        return;
+    }
+}
 
         const res = await fetch(`${API_BASE}/login`, {
             method: 'POST',
@@ -535,6 +575,12 @@ async function handleRegister(event) {
     const errorEl = document.getElementById('register-error');
     const btn = document.getElementById('register-submit-btn');
     errorEl.textContent = '';
+    const passwordVal = document.getElementById('reg-password').value;
+const pwdError = validateStrongPassword(passwordVal);
+if (pwdError) {
+    errorEl.textContent = pwdError;
+    return;
+}
     btn.disabled = true;
     btn.textContent = 'Creating account...';
 
@@ -584,6 +630,12 @@ async function handleForgotPassword(event) {
     const errorEl = document.getElementById('forgot-error');
     const btn = document.getElementById('forgot-submit-btn');
     errorEl.textContent = '';
+    const newPwdVal = document.getElementById('forgot-new-password').value;
+const pwdError = validateStrongPassword(newPwdVal);
+if (pwdError) {
+    errorEl.textContent = pwdError;
+    return;
+}
     btn.disabled = true;
     btn.textContent = 'Resetting...';
 

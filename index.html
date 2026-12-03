@@ -226,10 +226,39 @@
 
                 <label>Password</label>
                 <input type="password" id="login-password" placeholder="Enter your password" required>
+                <div style="text-align:right; margin-top:-6px; margin-bottom:10px;">
+                 <a href="#" onclick="switchAuthTab('forgot'); return false;" style="font-size:12.5px; color:#0F2744; font-weight:600; text-decoration:underline;">
+                     Forgot Password?
+                 </a>
+             </div>
 
                 <div id="login-error" class="form-error"></div>
                 <button type="submit" class="btn btn-primary full-width" id="login-submit-btn">Login</button>
             </form>
+
+
+
+            <!-- Forgot Password Form -->
+         <form id="forgot-form" class="auth-form hidden" onsubmit="handleForgotPassword(event)">
+             <h3>Reset Your Password</h3>
+             <p class="form-hint">Enter your registered email and phone number to set a new password.</p>
+
+             <label>Registered Email Address</label>
+             <input type="email" id="forgot-email" placeholder="Enter your registered email" required>
+
+             <label>Registered Phone Number</label>
+             <input type="tel" id="forgot-phone" placeholder="e.g., +91 9876543210" required>
+
+             <label>New Password (min 6 characters)</label>
+             <input type="password" id="forgot-new-password" placeholder="Enter new password" minlength="6" required>
+
+             <div id="forgot-error" class="form-error"></div>
+             <button type="submit" class="btn btn-primary full-width" id="forgot-submit-btn">Reset Password</button>
+
+             <p style="text-align:center; margin-top:12px; font-size:13px;">
+                 <a href="#" onclick="switchAuthTab('login'); return false;" style="color:#0F2744; font-weight:600;">&larr; Back to Login</a>
+             </p>
+         </form>
 
             <!-- Register Form -->
             <form id="register-form" class="auth-form hidden" onsubmit="handleRegister(event)">

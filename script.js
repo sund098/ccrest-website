@@ -458,22 +458,30 @@ function openAuthModal(tab = 'login') {
 function switchAuthTab(tab) {
     const loginForm = document.getElementById('login-form');
     const registerForm = document.getElementById('register-form');
+    const forgotForm = document.getElementById('forgot-form');
     const loginTab = document.getElementById('tab-login-btn');
     const registerTab = document.getElementById('tab-register-btn');
 
     document.getElementById('login-error').textContent = '';
     document.getElementById('register-error').textContent = '';
+    if (document.getElementById('forgot-error')) {
+        document.getElementById('forgot-error').textContent = '';
+    }
+
+    loginForm.classList.add('hidden');
+    registerForm.classList.add('hidden');
+    if (forgotForm) forgotForm.classList.add('hidden');
+    loginTab.classList.remove('active');
+    registerTab.classList.remove('active');
 
     if (tab === 'login') {
         loginForm.classList.remove('hidden');
-        registerForm.classList.add('hidden');
         loginTab.classList.add('active');
-        registerTab.classList.remove('active');
-    } else {
-        loginForm.classList.add('hidden');
+    } else if (tab === 'register') {
         registerForm.classList.remove('hidden');
         registerTab.classList.add('active');
-        loginTab.classList.remove('active');
+    } else if (tab === 'forgot' && forgotForm) {
+        forgotForm.classList.remove('hidden');
     }
 }
 
@@ -566,6 +574,46 @@ async function handleRegister(event) {
     } finally {
         btn.disabled = false;
         btn.textContent = 'Register Account';
+    }
+}
+
+
+
+async function handleForgotPassword(event) {
+    event.preventDefault();
+    const errorEl = document.getElementById('forgot-error');
+    const btn = document.getElementById('forgot-submit-btn');
+    errorEl.textContent = '';
+    btn.disabled = true;
+    btn.textContent = 'Resetting...';
+
+    try {
+        const payload = {
+            email: document.getElementById('forgot-email').value.trim(),
+            phone: document.getElementById('forgot-phone').value.trim(),
+            newPassword: document.getElementById('forgot-new-password').value
+        };
+
+        const res = await fetch(`${API_BASE}/forgot-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+            errorEl.textContent = data.message || 'Password reset failed.';
+            return;
+        }
+
+        showToast('Password updated! Please log in with your new password.');
+        document.getElementById('forgot-form').reset();
+        switchAuthTab('login');
+    } catch (err) {
+        errorEl.textContent = 'Unable to connect to server.';
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Reset Password';
     }
 }
 

@@ -231,6 +231,75 @@ app.post('/api/login', async (req, res) => {
     }
 });
 
+
+// Get Current Logged-in User Profile
+app.get('/api/me', requireAuth, async (req, res) => {
+    try {
+        const user = await User.findById(req.user.id).select('-password');
+        if (!user) return res.status(404).json({ message: 'User not found.' });
+        res.json({
+            id: user._id,
+            firstName: user.firstName,
+            lastName: user.lastName,
+            name: `${user.firstName} ${user.lastName}`,
+            email: user.email,
+            phone: user.phone,
+            country: user.country,
+            role: user.role
+        });
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to fetch profile.' });
+    }
+});
+
+// Forgot Password (Verify Email + Registered Phone Number)
+app.post('/api/forgot-password', async (req, res) => {
+    try {
+        const { email, phone, newPassword } = req.body;
+
+        if (!email || !phone || !newPassword) {
+            return res.status(400).json({ message: 'Please enter your email, phone number, and new password.' });
+        }
+
+        if (newPassword.length < 6) {
+            return res.status(400).json({ message: 'New password must be at least 6 characters.' });
+        }
+
+        const user = await User.findOne({ email: email.trim().toLowerCase() });
+        if (!user) {
+            return res.status(404).json({ message: 'No account found with this email address.' });
+        }
+
+        // Prevent resetting the owner/admin password via public form
+        if (user.role === 'admin') {
+            return res.status(403).json({ message: 'Owner password cannot be reset here.' });
+        }
+
+        // Normalize digits so "+91 9876543210" and "9876543210" both match cleanly
+        const storedDigits = String(user.phone || '').replace(/\D/g, '');
+        const inputDigits = String(phone || '').replace(/\D/g, '');
+
+        const phoneMatches =
+            storedDigits.length >= 7 &&
+            inputDigits.length >= 7 &&
+            (storedDigits === inputDigits ||
+             storedDigits.endsWith(inputDigits) ||
+             inputDigits.endsWith(storedDigits));
+
+        if (!phoneMatches) {
+            return res.status(400).json({ message: 'The phone number does not match this registered account.' });
+        }
+
+        user.password = await bcrypt.hash(newPassword, 10);
+        await user.save();
+
+        res.json({ message: 'Password reset successful! You can now log in.' });
+    } catch (error) {
+        console.error('Forgot password error:', error);
+        res.status(500).json({ message: 'Failed to reset password. Please try again.' });
+    }
+});
+
 // ================= BOOK ROUTES =================
 
 // Public: Get all books (hides bookFileUrl until purchased)
